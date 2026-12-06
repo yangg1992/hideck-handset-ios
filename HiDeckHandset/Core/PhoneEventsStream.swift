@@ -54,15 +54,19 @@ final class PhoneEventsStream {
             onEvent(obj, currentId)
         }
 
-        for try? await line in bytes.lines {
-            if Task.isCancelled { break }
-            if line.isEmpty { flush(); continue }
-            if line.hasPrefix("id:") {
-                let v = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
-                if let n = Int(v) { currentId = n }
-            } else if line.hasPrefix("data:") {
-                dataLines.append(String(line.dropFirst(5).drop(while: { $0 == " " })))
+        do {
+            for try await line in bytes.lines {
+                if Task.isCancelled { break }
+                if line.isEmpty { flush(); continue }
+                if line.hasPrefix("id:") {
+                    let v = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
+                    if let n = Int(v) { currentId = n }
+                } else if line.hasPrefix("data:") {
+                    dataLines.append(String(line.dropFirst(5).drop(while: { $0 == " " })))
+                }
             }
+        } catch {
+            // stream broke: return and let the outer loop reconnect
         }
     }
 }
