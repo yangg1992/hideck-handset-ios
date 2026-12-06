@@ -15,6 +15,14 @@ struct SettingsView: View {
                     Button("重新加载设备") { Task { await session.loadDevices() } }
                 }
 
+                Section {
+                    NavigationLink {
+                        RecordingsView().environmentObject(session)
+                    } label: {
+                        Label("通话录音", systemImage: "waveform")
+                    }
+                }
+
                 Section("设备（\(session.devices.count)）") {
                     if session.devices.isEmpty {
                         Text("未找到电话设备").foregroundColor(.secondary)

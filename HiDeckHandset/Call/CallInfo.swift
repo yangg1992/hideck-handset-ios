@@ -11,8 +11,11 @@ struct CallInfo: Identifiable, Equatable {
     var startedAt: String = ""
     var endedAt: String = ""
     var deviceId: String = ""   // SIM/line (HiDeck device) this call used
+    var recordingName: String = ""   // server-side recording file ("" = none)
+    var durationSeconds: Int = 0
 
     var id: String { callId.isEmpty ? "\(peer)-\(startedAt)" : callId }
+    var hasRecording: Bool { !recordingName.isEmpty }
 
     static func from(_ o: JSON) -> CallInfo {
         CallInfo(
@@ -24,7 +27,9 @@ struct CallInfo: Identifiable, Equatable {
             mediaId: jsonStr(o, "media_id"),
             startedAt: jsonStr(o, "started_at", "created_at"),
             endedAt: jsonStr(o, "ended_at"),
-            deviceId: jsonStr(o, "device_id", "line_id")
+            deviceId: jsonStr(o, "device_id", "line_id"),
+            recordingName: jsonStr(o, "recording_name"),
+            durationSeconds: jsonInt(o, "duration_seconds")
         )
     }
 

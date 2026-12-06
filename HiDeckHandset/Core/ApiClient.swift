@@ -225,6 +225,34 @@ final class ApiClient {
         try await json("GET", "/sms/notifications" + (afterId > 0 ? "?after_id=\(afterId)" : ""))
     }
 
+    // ---------- call recordings (server-side files) ----------
+
+    /// Streaming URL for a server recording (requires Authorization header;
+    /// pass `authHeaderOptions` to AVURLAsset).
+    func recordingURL(name: String) -> URL? {
+        let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name
+        return URL(string: base + "/api/phone/recordings/" + encoded)
+    }
+
+    var authHeaderOptions: [String: Any] {
+        ["AVURLAssetHTTPHeaderFieldsKey": ["Authorization": "Bearer \(token)"]]
+    }
+
+    /// Download a recording to a temporary file (for playback/share outside AVPlayer).
+    func downloadRecording(name: String) async throws -> URL {
+        guard let url = recordingURL(name: name) else { throw ApiError(code: -1, message: "录音地址无效") }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        let (data, resp) = try await session.data(for: req)
+        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw ApiError(code: -1, message: "录音下载失败")
+        }
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent(name.replacingOccurrences(of: "/", with: "_"))
+        try data.write(to: tmp)
+        return tmp
+    }
+
     func phoneLookup(phone: String) async throws -> JSON {
         let q = phone.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
         return try await json("GET", "/phone/lookup?number=\(q)")

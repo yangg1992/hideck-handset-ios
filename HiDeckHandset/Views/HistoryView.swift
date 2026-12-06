@@ -24,7 +24,14 @@ struct HistoryView: View {
                             Text(subtitle(call)).font(.caption).foregroundColor(.secondary)
                         }
                         Spacer()
-                        Text(call.statusLabel).font(.caption).foregroundColor(.secondary)
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text(call.statusLabel).font(.caption).foregroundColor(.secondary)
+                            if call.hasRecording {
+                                Label("录音", systemImage: "waveform")
+                                    .font(.caption2).labelStyle(.titleAndIcon)
+                                    .foregroundColor(.red)
+                            }
+                        }
                     }
                     .contentShape(Rectangle())
                     .onTapGesture {
