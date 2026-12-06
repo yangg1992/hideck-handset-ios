@@ -159,8 +159,8 @@ final class AppSession: ObservableObject {
     static func probeServer(_ raw: String, timeout: TimeInterval = 1.5) async -> Bool {
         guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               let host = url.host else { return false }
-        let port = UInt16(url.port ?? (url.scheme == "https" ? 443 : 80))
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(number: port), using: .tcp)
+        let portInt = url.port ?? (url.scheme == "https" ? 443 : 80)
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(integerLiteral: portInt), using: .tcp)
         return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             let done = OnceFlag()
             conn.stateUpdateHandler = { state in

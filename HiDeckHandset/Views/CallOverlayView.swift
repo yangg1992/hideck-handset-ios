@@ -46,7 +46,6 @@ struct CallOverlayView: View {
             .padding()
 
             if showKeypad { dtmfSheet }
-                .environmentObject(session)
         }
         .onReceive(ticker) { now = $0 }
     }

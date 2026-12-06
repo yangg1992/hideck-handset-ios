@@ -153,7 +153,8 @@ final class CallManager: NSObject, ObservableObject {
     func setSpeaker(_ on: Bool) {
         speakerOn = on
         let session = AVAudioSession.sharedInstance()
-        try? session.overrideOutputAudioPort(on ? .speaker : [])
+        let override: AVAudioSession.PortOverride = on ? .speaker : .none
+        try? session.overrideOutputAudioPort(override)
     }
 
     func toggleSpeaker() { setSpeaker(!speakerOn) }
@@ -219,9 +220,8 @@ final class CallManager: NSObject, ObservableObject {
 
         audioTrack.isEnabled = true
         let tInit = RTCRtpTransceiverInit()
-        tInit.direction = .sendReceive
+        tInit.direction = .sendRecv
         transceiver = pc.addTransceiver(with: audioTrack, init: tInit)
-        forcePcmu()
 
         // Offer with ICE gathered (GATHER_ONCE, non-trickle: candidates embedded in SDP).
         let offerConstraints = RTCMediaConstraints(
@@ -247,27 +247,19 @@ final class CallManager: NSObject, ObservableObject {
         let media = try await api.createMedia(offerSdp: local.sdp)
         let answer = RTCSessionDescription(type: .answer, sdp: media.sdp)
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-            pc.setRemote(answer) { err in
+            pc.setRemoteDescription(answer, completionHandler: { err in
                 if let err { cont.resume(throwing: ApiError(code: -1, message: "远端 SDP 被拒绝: \(err.localizedDescription)")) }
                 else { cont.resume() }
-            }
+            })
         }
 
         beginCallAudio()
         return (media.mediaId, media.lease)
     }
 
-    /// HiDeck's PSTN legs only accept PCMU; prefer it (+ telephone-event for DTMF).
-    private func forcePcmu() {
-        guard let sender = transceiver?.sender else { return }
-        let params = sender.parameters
-        let kept = params.codecs.filter {
-            $0.name.uppercased() == "PCMU" || $0.name.uppercased() == "TELEPHONE-EVENT"
-        }
-        guard !kept.isEmpty else { return }   // unexpected codec list: leave negotiation to the server
-        params.codecs = kept
-        sender.setParameters(params, completionHandler: nil)
-    }
+    // NOTE: codec preference is left to negotiation (HiDeck's PSTN legs only
+    // accept PCMU, so the answer always selects it; iOS WebRTC's sender API
+    // does not expose setParameters in the prebuilt framework).
 
     /// Handset-style routing: voice-chat mode, earpiece by default.
     private func beginCallAudio() {

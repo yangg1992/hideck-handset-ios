@@ -40,7 +40,12 @@ final class PhoneEventsStream {
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         req.setValue(String(lastEventId), forHTTPHeaderField: "Last-Event-ID")
-        guard let bytes = try? await session.bytes(for: req) else { return }
+        let bytes: URLSession.AsyncBytes
+        do {
+            bytes = try await session.bytes(for: req).0
+        } catch {
+            return
+        }
 
         var currentId = lastEventId
         var dataLines: [String] = []
