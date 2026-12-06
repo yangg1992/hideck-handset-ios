@@ -37,8 +37,13 @@ final class CallManager: NSObject, ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var seenActive = false
     private var callStartedAt = Date.distantPast
+    /// Incremented on every teardown; async call setup aborts when it notices a mismatch.
+    private var callGeneration = 0
 
     var isBusy: Bool { state != .idle }
+
+    /// Global call-recording preference (server-side recording, sent with startCall).
+    var recordEnabled: Bool { UserDefaults.standard.bool(forKey: "auto_record") }
 
     // ------------------------------------------------------------------ API
 
@@ -48,18 +53,30 @@ final class CallManager: NSObject, ObservableObject {
         seenActive = false
         callStartedAt = Date()
         state = .outgoing
+        let gen = callGeneration
         Task {
             do {
                 let api = try requireApi()
-                let (mid, ls) = try await createMediaAndConnect()
+                let (mid, ls) = try await createMediaAndConnect(gen: gen)
+                guard gen == callGeneration else {
+                    await api.releaseMedia(mediaId: mid, lease: ls)
+                    return
+                }
                 mediaId = mid; lease = ls
-                let json = try await api.startCall(deviceId: deviceId, callee: callee, mediaId: mid, lease: ls)
+                let json = try await api.startCall(deviceId: deviceId, callee: callee,
+                                                   mediaId: mid, lease: ls, record: recordEnabled)
+                guard gen == callGeneration else {
+                    try? await api.hangupCall(callId: jsonStr(json, "call_id"), lease: ls)
+                    await api.releaseMedia(mediaId: mid, lease: ls)
+                    return
+                }
                 var call = CallInfo.from(json)
                 if call.callId.isEmpty { call = current ?? call }
                 call.mediaId = mid
                 current = call
                 startPolling()
             } catch {
+                guard gen == callGeneration else { return }  // user already hung up
                 fail(error, prefix: "发起通话失败")
             }
         }
@@ -97,17 +114,28 @@ final class CallManager: NSObject, ObservableObject {
     func answer() {
         guard state == .ringing, let call = current else { return }
         state = .connecting
+        let gen = callGeneration
         Task {
             do {
                 let api = try requireApi()
-                let (mid, ls) = try await createMediaAndConnect()
+                let (mid, ls) = try await createMediaAndConnect(gen: gen)
+                guard gen == callGeneration else {
+                    await api.releaseMedia(mediaId: mid, lease: ls)
+                    return
+                }
                 mediaId = mid; lease = ls
                 let json = try await api.answerCall(callId: call.callId, mediaId: mid, lease: ls)
+                guard gen == callGeneration else {
+                    try? await api.hangupCall(callId: call.callId, lease: ls)
+                    await api.releaseMedia(mediaId: mid, lease: ls)
+                    return
+                }
                 var updated = CallInfo.from(json)
                 if updated.callId.isEmpty { updated = current ?? updated }
                 updated.mediaId = mid
                 current = updated
             } catch {
+                guard gen == callGeneration else { return }
                 fail(error, prefix: "接听失败")
             }
         }
@@ -192,9 +220,10 @@ final class CallManager: NSObject, ObservableObject {
     }
 
     /// Create PeerConnection, gather ICE (host candidates only, LAN), POST offer, set answer.
-    private func createMediaAndConnect() async throws -> (String, String?) {
+    private func createMediaAndConnect(gen: Int? = nil) async throws -> (String, String?) {
         let api = try requireApi()
         try await requestMicrophone()
+        if let gen, gen != callGeneration { throw ApiError(code: -1, message: "通话已取消") }
 
         if factory == nil {
             let f = RTCPeerConnectionFactory()
@@ -240,6 +269,7 @@ final class CallManager: NSObject, ObservableObject {
         // Wait up to 5 s for gathering to complete so the SDP contains all host candidates.
         let deadline = Date().addingTimeInterval(5)
         while pc.iceGatheringState != .complete && Date() < deadline {
+            if let gen, gen != callGeneration { throw ApiError(code: -1, message: "通话已取消") }
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
         guard let local = pc.localDescription else { throw ApiError(code: -1, message: "缺少本地 SDP") }
@@ -332,6 +362,7 @@ final class CallManager: NSObject, ObservableObject {
 
     private func cleanup(reason: String) {
         guard state != .idle else { return }
+        callGeneration += 1
         stopPolling()
         closePeer()
         endCallAudio()

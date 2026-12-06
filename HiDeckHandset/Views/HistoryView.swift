@@ -6,17 +6,14 @@ struct HistoryView: View {
     @State private var records: [CallInfo] = []
     @State private var loading = false
     @State private var filterDevice = ""
+    @State private var showPicker = false
 
     var body: some View {
         NavigationView {
             List {
-                Picker("线路", selection: $filterDevice) {
-                    Text("全部卡").tag("")
-                    ForEach(Array(session.devices.enumerated()), id: \.offset) { _, d in
-                        Text(session.deviceLabel(d)).tag(AppSession.deviceId(of: d))
-                    }
-                }
-                .pickerStyle(.menu)
+                LinePickerRow(label: "线路", selection: $filterDevice,
+                              placeholder: "全部卡", isPresented: $showPicker)
+                    .listRowBackground(Color(.secondarySystemGroupedBackground))
 
                 ForEach(filtered) { call in
                     HStack(spacing: 12) {
@@ -44,6 +41,10 @@ struct HistoryView: View {
             .task { await load() }
             .onReceive(NotificationCenter.default.publisher(for: .phoneHistoryChanged)) { _ in
                 Task { await load() }
+            }
+            .sheet(isPresented: $showPicker) {
+                LinePickerSheet(selection: $filterDevice, allowsAll: true)
+                    .environmentObject(session)
             }
         }
         .navigationViewStyle(.stack)

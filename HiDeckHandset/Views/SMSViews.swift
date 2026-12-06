@@ -6,17 +6,14 @@ struct SMSListView: View {
     @State private var threads: [JSON] = []
     @State private var filterDevice = ""
     @State private var showNew = false
+    @State private var showPicker = false
 
     var body: some View {
         NavigationView {
             List {
-                Picker("线路", selection: $filterDevice) {
-                    Text("全部卡").tag("")
-                    ForEach(Array(session.devices.enumerated()), id: \.offset) { _, d in
-                        Text(session.deviceLabel(d)).tag(AppSession.deviceId(of: d))
-                    }
-                }
-                .pickerStyle(.menu)
+                LinePickerRow(label: "线路", selection: $filterDevice,
+                              placeholder: "全部卡", isPresented: $showPicker)
+                    .listRowBackground(Color(.secondarySystemGroupedBackground))
 
                 ForEach(Array(filtered.enumerated()), id: \.offset) { _, t in
                     NavigationLink {
@@ -34,6 +31,10 @@ struct SMSListView: View {
                 }
             }
             .sheet(isPresented: $showNew) { NewSMSView() }
+            .sheet(isPresented: $showPicker) {
+                LinePickerSheet(selection: $filterDevice, allowsAll: true)
+                    .environmentObject(session)
+            }
             .refreshable { await load() }
             .task { await load() }
             .onAppear { session.clearSmsBadge() }
@@ -241,15 +242,13 @@ struct NewSMSView: View {
     @State private var phone = ""
     @State private var message = ""
     @State private var sending = false
+    @State private var showPicker = false
 
     var body: some View {
         NavigationView {
             Form {
-                Picker("线路", selection: $deviceId) {
-                    ForEach(Array(session.devices.enumerated()), id: \.offset) { _, d in
-                        Text(session.deviceLabel(d)).tag(AppSession.deviceId(of: d))
-                    }
-                }
+                LinePickerRow(label: "线路", selection: $deviceId,
+                              placeholder: "选择线路", isPresented: $showPicker)
                 TextField("号码", text: $phone)
                     .keyboardType(.phonePad)
                 TextField("短信内容", text: $message)
@@ -270,6 +269,10 @@ struct NewSMSView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("取消") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $showPicker) {
+                LinePickerSheet(selection: $deviceId)
+                    .environmentObject(session)
             }
             .onAppear {
                 if deviceId.isEmpty, let first = session.devices.first {

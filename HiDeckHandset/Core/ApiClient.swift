@@ -170,9 +170,10 @@ final class ApiClient {
         _ = try? await request("DELETE", "/phone/media/\(encoded)", lease: lease)
     }
 
-    func startCall(deviceId: String, callee: String, mediaId: String, lease: String?) async throws -> JSON {
-        try await json("POST", "/phone/calls",
-                       body: ["device_id": deviceId, "callee": callee, "media_id": mediaId], lease: lease)
+    func startCall(deviceId: String, callee: String, mediaId: String, lease: String?, record: Bool = false) async throws -> JSON {
+        var body: JSON = ["device_id": deviceId, "callee": callee, "media_id": mediaId]
+        if record { body["record"] = true }
+        return try await json("POST", "/phone/calls", body: body, lease: lease)
     }
 
     func answerCall(callId: String, mediaId: String, lease: String?) async throws -> JSON {

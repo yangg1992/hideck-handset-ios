@@ -86,7 +86,7 @@ struct CallOverlayView: View {
     }
 
     private var controlsRow: some View {
-        HStack(spacing: 36) {
+        HStack(spacing: 24) {
             smallButton(cm.muted ? "静音中" : "静音",
                         system: cm.muted ? "mic.slash.fill" : "mic.fill",
                         active: cm.muted) { cm.toggleMute() }
@@ -98,6 +98,11 @@ struct CallOverlayView: View {
             }
             smallButton("免提", system: "speaker.wave.2.fill",
                         active: cm.speakerOn) { cm.toggleSpeaker() }
+            // Recording is started server-side when the call is placed; show its state.
+            smallButton("录音", system: "record.circle",
+                        active: cm.recordEnabled) {
+                cm.lastError = "录音在拨号时决定（服务器侧录音），通话中不可更改"
+            }
         }
     }
 
