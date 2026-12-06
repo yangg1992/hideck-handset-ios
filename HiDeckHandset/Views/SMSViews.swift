@@ -144,33 +144,52 @@ struct SMSThreadView: View {
     }
 
     private static func timestamp(_ m: JSON) -> String {
-        for k in ["timestamp", "time", "created_at", "date"] {
-            if let s = m[k] as? String, !s.isEmpty {
-                if let d = ISO8601DateFormatter().date(from: s) ?? fractionalDate(s) {
-                    let f = DateFormatter()
-                    f.dateFormat = "MM-dd HH:mm"
-                    return f.string(from: d)
+        guard let d = dateOf(m) else {
+            for k in ["timestamp", "time", "created_at", "date"] {
+                if let s = m[k] as? String, !s.isEmpty {
+                    return String(s.replacingOccurrences(of: "T", with: " ").prefix(16))
                 }
-                return String(s.replacingOccurrences(of: "T", with: " ").prefix(16))
             }
-            if let n = m[k] as? NSNumber {
-                let ms = n.doubleValue < 1_000_000_000_000 ? n.doubleValue * 1000 : n.doubleValue
-                let f = DateFormatter()
-                f.dateFormat = "MM-dd HH:mm"
-                return f.string(from: Date(timeIntervalSince1970: ms / 1000))
-            }
+            return ""
         }
-        return ""
+        let f = DateFormatter()
+        f.dateFormat = "MM-dd HH:mm"
+        return f.string(from: d)   // rendered in the phone's local time zone
     }
 
-    private static func fractionalDate(_ s: String) -> Date? {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        for fmt in ["yyyy-MM-dd'T'HH:mm:ssZZZZZ", "yyyy-MM-dd'T'HH:mm:ss.SSSZZZZZ", "yyyy-MM-dd HH:mm:ss"] {
-            f.dateFormat = fmt
-            if let d = f.date(from: s) { return d }
+    /// First parseable date among the usual timestamp keys (handles mixed
+    /// UTC offsets like +08:00/+08:00 and nanosecond fractions, like Android).
+    static func dateOf(_ m: JSON) -> Date? {
+        for k in ["timestamp", "time", "created_at", "date"] {
+            if let s = m[k] as? String, !s.isEmpty {
+                if let d = parseRFC3339(s) { return d }
+                if let n = Double(s), n != 0 {
+                    return Date(timeIntervalSince1970: n < 1_000_000_000_000 ? n / 1000 : n)
+                }
+            }
+            if let n = m[k] as? NSNumber, n.doubleValue != 0 {
+                return Date(timeIntervalSince1970: n.doubleValue < 1_000_000_000_000 ? n.doubleValue / 1000 : n.doubleValue)
+            }
         }
         return nil
+    }
+
+    /// Strict RFC3339 parse: any-length fractional seconds are truncated to
+    /// milliseconds; offsets may be Z, ±hh:mm (mixed zones in one thread!).
+    static func parseRFC3339(_ raw: String) -> Date? {
+        var s = raw.trimmingCharacters(in: .whitespaces)
+        if let r = s.range(of: "\\.\\d+", options: .regularExpression) {
+            let digits = s[r].dropFirst(1)
+            let keep = digits.prefix(3)
+            s = s.replacingCharacters(in: r, with: "." + keep)
+        }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = s.contains(".") ? "yyyy-MM-dd'T'HH:mm:ss.SSSXXXXX" : "yyyy-MM-dd'T'HH:mm:ssXXXXX"
+        if let d = f.date(from: s) { return d }
+        // tolerate a space instead of 'T'
+        f.dateFormat = f.dateFormat.replacingOccurrences(of: "'T'", with: " ")
+        return f.date(from: s)
     }
 
     private func load() async {
@@ -182,25 +201,24 @@ struct SMSThreadView: View {
                 deviceId: jsonStr(thread, "device_id").nilIfEmpty,
                 iccid: jsonStr(thread, "iccid").nilIfEmpty,
                 imsi: jsonStr(thread, "imsi").nilIfEmpty)
-            messages = arr.sorted { Self.epochMs($0) < Self.epochMs($1) }
+            messages = arr.sorted { a, b in
+                let (ta, tb) = (Self.epochMs(a), Self.epochMs(b))
+                if ta != tb { return ta < tb }
+                // same second: order by server-side creation time
+                return Self.createdMs(a) < Self.createdMs(b)
+            }
         } catch {
             // ignore
         }
     }
 
     private static func epochMs(_ m: JSON) -> Double {
-        for k in ["timestamp", "time", "created_at", "date"] {
-            if let s = m[k] as? String, !s.isEmpty {
-                if let d = ISO8601DateFormatter().date(from: s) ?? fractionalDate(s) {
-                    return d.timeIntervalSince1970
-                }
-                if let n = Double(s), n != 0 { return n < 1_000_000_000_000 ? n * 1000 : n }
-            }
-            if let n = m[k] as? NSNumber, n.doubleValue != 0 {
-                return n.doubleValue < 1_000_000_000_000 ? n.doubleValue * 1000 : n.doubleValue
-            }
-        }
-        return -1
+        dateOf(m)?.timeIntervalSince1970 ?? -1
+    }
+
+    private static func createdMs(_ m: JSON) -> Double {
+        guard let s = m["created_at"] as? String, let d = parseRFC3339(s) else { return -1 }
+        return d.timeIntervalSince1970
     }
 
     private func send() {
