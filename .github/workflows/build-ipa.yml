@@ -1,0 +1,64 @@
+name: build-ipa
+
+# 产出未签名 IPA（TrollStore 安装时自行注入签名，无需证书）
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  ipa:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: xcodebuild -version && swift --version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Resolve packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project HiDeckHandset.xcodeproj \
+            -scheme HiDeckHandset \
+            -clonedSourcePackagesDirPath SourcePackages
+
+      - name: Build (unsigned, device SDK)
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project HiDeckHandset.xcodeproj \
+            -scheme HiDeckHandset \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -clonedSourcePackagesDirPath SourcePackages \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            ONLY_ACTIVE_ARCH=NO \
+            | tail -n 80
+
+      - name: Package IPA
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          VERSION="${GITHUB_REF_NAME#v}"
+          case "$GITHUB_REF_NAME" in v*) ;; *) VERSION="0.0-ci${GITHUB_RUN_NUMBER}" ;; esac
+          zip -qry "HiDeckHandset-${VERSION}-unsigned.ipa" Payload
+          ls -lh *.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HiDeckHandset-unsigned-ipa
+          path: "*.ipa"

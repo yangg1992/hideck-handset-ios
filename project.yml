@@ -1,0 +1,51 @@
+name: HiDeckHandset
+options:
+  bundleIdPrefix: com.hideck
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+  generateScheme: true
+
+packages:
+  WebRTC:
+    # Prebuilt WebRTC framework for iOS/SwiftPM (stasel/WebRTC releases)
+    url: https://github.com/stasel/WebRTC.git
+    from: "118.0.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  HiDeckHandset:
+    type: application
+    platform: iOS
+    sources:
+      - HiDeckHandset
+    info:
+      path: HiDeckHandset/Info.plist
+      properties:
+        CFBundleDisplayName: HiDeck
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundlePackageType: APPL
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIBackgroundModes:
+          - audio
+        NSMicrophoneUsageDescription: HiDeck 在 VoWiFi 通话时需要使用麦克风。
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    dependencies:
+      - package: WebRTC
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.hideck.handset.ios
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_BITCODE: false
