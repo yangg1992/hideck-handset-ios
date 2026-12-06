@@ -36,16 +36,18 @@ struct CallOverlayView: View {
 
                 if cm.state == .ringing && cm.current?.isInbound == true {
                     answerRejectRow
+                } else if showKeypad {
+                    keypadGrid
+                    bottomControlRow
+                    hangupRow
                 } else {
-                    controlsRow
+                    controlsGrid
                     hangupRow
                 }
 
                 Spacer()
             }
             .padding()
-
-            if showKeypad { dtmfSheet }
         }
         .onReceive(ticker) { now = $0 }
     }
@@ -85,30 +87,111 @@ struct CallOverlayView: View {
         }
     }
 
-    private var controlsRow: some View {
-        HStack(spacing: 24) {
-            smallButton(cm.muted ? "静音中" : "静音",
-                        system: cm.muted ? "mic.slash.fill" : "mic.fill",
-                        active: cm.muted) { cm.toggleMute() }
-            smallButton((cm.current?.held ?? false) ? "恢复" : "保持",
-                        system: "pause.circle",
-                        active: cm.current?.held ?? false) { cm.toggleHold() }
-            smallButton("键盘", system: "dialpad", active: showKeypad) {
-                withAnimation { showKeypad.toggle() }
+    /// iOS Phone-style 3×2 control grid.
+    private var controlsGrid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(84), spacing: 26), count: 3),
+                  spacing: 26) {
+            controlButton(cm.muted ? "静音中" : "静音",
+                          system: cm.muted ? "mic.slash.fill" : "mic.fill",
+                          active: cm.muted) { cm.toggleMute() }
+            controlButton("键盘", system: "dialpad", active: showKeypad) {
+                withAnimation(.easeInOut(duration: 0.2)) { showKeypad = true }
             }
-            smallButton("免提", system: "speaker.wave.2.fill",
-                        active: cm.speakerOn) { cm.toggleSpeaker() }
-            // Recording is started server-side when the call is placed; show its state.
-            smallButton("录音", system: "record.circle",
-                        active: cm.recordEnabled) {
+            controlButton("免提", system: "speaker.wave.2.fill",
+                          active: cm.speakerOn) { cm.toggleSpeaker() }
+            // Recording is fixed server-side when the call is placed; show its state.
+            controlButton("录音", system: "record.circle",
+                          active: cm.recordEnabled, activeColor: .red) {
                 cm.lastError = "录音在拨号时决定（服务器侧录音），通话中不可更改"
+            }
+            controlButton((cm.current?.held ?? false) ? "恢复" : "保持",
+                          system: "pause.circle",
+                          active: cm.current?.held ?? false) { cm.toggleHold() }
+            // Red hangup occupies the 6th cell, like the native UI.
+            Button(action: { cm.hangup() }) {
+                VStack(spacing: 8) {
+                    Image(systemName: "phone.down.fill").font(.title2)
+                        .foregroundColor(.white)
+                        .frame(width: 74, height: 74)
+                        .background(Circle().fill(Color.red))
+                    Text("挂断").font(.caption).foregroundColor(.white)
+                }
             }
         }
     }
 
+    /// Row shown under the open keypad (native style).
+    private var bottomControlRow: some View {
+        HStack(spacing: 26) {
+            controlButton(cm.muted ? "静音中" : "静音",
+                          system: cm.muted ? "mic.slash.fill" : "mic.fill",
+                          active: cm.muted) { cm.toggleMute() }
+            controlButton("键盘", system: "dialpad", active: true) {
+                withAnimation(.easeInOut(duration: 0.2)) { showKeypad = false }
+            }
+            controlButton("免提", system: "speaker.wave.2.fill",
+                          active: cm.speakerOn) { cm.toggleSpeaker() }
+            controlButton("录音", system: "record.circle",
+                          active: cm.recordEnabled, activeColor: .red) {
+                cm.lastError = "录音在拨号时决定（服务器侧录音），通话中不可更改"
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    /// Large circular DTMF keys, iOS dialer style: white digit + tiny red letters.
+    private var keypadGrid: some View {
+        let keys: [(String, String)] = [
+            ("1", ""), ("2", "ABC"), ("3", "DEF"),
+            ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
+            ("7", "PQRS"), ("8", "TUV"), ("9", "WXYZ"),
+            ("*", ""), ("0", "+"), ("#", ""),
+        ]
+        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(80), spacing: 20), count: 3),
+                         spacing: 20) {
+            ForEach(keys, id: \.0) { key in
+                Button {
+                    cm.sendDtmf(key.0)
+                } label: {
+                    ZStack {
+                        Circle().fill(Color.white.opacity(0.12))
+                            .frame(width: 74, height: 74)
+                        VStack(spacing: 1) {
+                            Text(key.0)
+                                .font(.system(size: 34, weight: .regular))
+                                .foregroundColor(.white)
+                            if !key.1.isEmpty {
+                                Text(key.1)
+                                    .font(.system(size: 10, weight: .bold))
+                                    .tracking(1.2)
+                                    .foregroundColor(Color(red: 1.0, green: 0.35, blue: 0.4))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
     private var hangupRow: some View {
-        bigButton("挂断", system: "phone.down.fill", color: .red) { cm.hangup() }
-            .padding(.top, 8)
+        // Hangup lives inside controlsGrid; keep spacing when keypad is open.
+        Group {
+            if showKeypad {
+                Button(action: { cm.hangup() }) {
+                    VStack(spacing: 8) {
+                        Image(systemName: "phone.down.fill").font(.title2)
+                            .foregroundColor(.white)
+                            .frame(width: 74, height: 74)
+                            .background(Circle().fill(Color.red))
+                        Text("挂断").font(.caption).foregroundColor(.white)
+                    }
+                }
+                .padding(.top, 6)
+            } else {
+                Color.clear.frame(height: 0)
+            }
+        }
     }
 
     private func bigButton(_ label: String, system: String, color: Color, action: @escaping () -> Void) -> some View {
@@ -123,36 +206,23 @@ struct CallOverlayView: View {
         }
     }
 
-    private func smallButton(_ label: String, system: String, active: Bool, action: @escaping () -> Void) -> some View {
+    private func controlButton(_ label: String, system: String, active: Bool,
+                               activeColor: Color = .white,
+                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: system).font(.title3)
-                    .foregroundColor(active ? .black : .white)
-                    .frame(width: 56, height: 56)
-                    .background(Circle().fill(active ? Color.white : Color.white.opacity(0.15)))
-                Text(label).font(.caption2).foregroundColor(.white)
+            VStack(spacing: 8) {
+                Image(systemName: system).font(.title2)
+                    .foregroundColor(active ? (activeColor == .red ? .red : .black) : .white)
+                    .frame(width: 74, height: 74)
+                    .background(
+                        Circle().fill(
+                            active && activeColor == .red
+                                ? Color.red.opacity(0.25)
+                                : active ? Color.white : Color.white.opacity(0.12)
+                        )
+                    )
+                Text(label).font(.caption).foregroundColor(.white)
             }
-        }
-    }
-
-    private var dtmfSheet: some View {
-        VStack {
-            Spacer()
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 12) {
-                ForEach(["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"], id: \.self) { d in
-                    Button {
-                        cm.sendDtmf(d)
-                    } label: {
-                        Text(d).font(.title2).foregroundColor(.white)
-                            .frame(width: 64, height: 56)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.15)))
-                    }
-                }
-            }
-            .padding()
-            .background(RoundedRectangle(cornerRadius: 16).fill(Color(white: 0.12)))
-            .padding(.horizontal, 40)
-            .padding(.bottom, 24)
         }
     }
 }

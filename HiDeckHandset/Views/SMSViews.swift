@@ -159,8 +159,11 @@ struct SMSThreadView: View {
 
     /// First parseable date among the usual timestamp keys (handles mixed
     /// UTC offsets like +08:00/+08:00 and nanosecond fractions, like Android).
+    /// `created_at` (server receive/store time) comes FIRST: carrier replies
+    /// carry a timestamp (SCT) that can predate the message that triggered
+    /// them, so only created_at orders a conversation correctly.
     static func dateOf(_ m: JSON) -> Date? {
-        for k in ["timestamp", "time", "created_at", "date"] {
+        for k in ["created_at", "timestamp", "time", "date"] {
             if let s = m[k] as? String, !s.isEmpty {
                 if let d = parseRFC3339(s) { return d }
                 if let n = Double(s), n != 0 {
