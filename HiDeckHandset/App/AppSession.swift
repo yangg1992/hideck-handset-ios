@@ -160,10 +160,11 @@ final class AppSession: ObservableObject {
         guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               let host = url.host else { return false }
         let portInt = url.port ?? (url.scheme == "https" ? 443 : 80)
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(integerLiteral: portInt), using: .tcp)
+        guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: portInt)) else { return false }
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
         return await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
             let done = OnceFlag()
-            conn.stateUpdateHandler = { state in
+            conn.stateUpdateHandler = { (state: NWConnection.State) in
                 switch state {
                 case .ready:
                     if done.fire() { conn.cancel(); cont.resume(returning: true) }
